@@ -5,7 +5,6 @@
 {% set qualified_ts_col = "{}.{}".format(dbt_activity_schema.appended(), dbt_activity_schema.columns().ts )%}
 {% set columns = dbt_activity_schema.columns() %}
 
-
 {# Set type to cast back to after aggregation. #}
 {# TODO: Refactor column abstraction to contain types. #}
 {% if column_name in [
@@ -22,14 +21,14 @@
     {% set type = dbt.type_string() %}
 {% endif %}
 
-{# Prepend ts column and aggregate. See here for details: https://tinyurl.com/mwfz6xm4 #}
+{# Prepend ts column and aggregate. #}
 {% set ts_concatenated_and_aggregated_col %}
     {{ aggregation }}(
         {{ dbt.concat([
             dbt.safe_cast(qualified_ts_col, dbt.type_string()),
             dbt.safe_cast(qualified_col, dbt.type_string())
-            ]) }}
-        )
+        ]) }}
+    )
 {% endset %}
 
 {# Aggregate ts column before trimming, so it is not required in GROUP BY. #}
@@ -39,18 +38,28 @@
 
 {# Calculate length of column without prepended & aggregated ts column. #}
 {% set retain_n_rightmost_characters %}
-{{ dbt.length(ts_concatenated_and_aggregated_col) }} - {{ dbt.length(aggregated_ts_col) }}
+    {{ dbt.length(ts_concatenated_and_aggregated_col) }} - {{ dbt.length(aggregated_ts_col) }}
 {% endset %}
 
 {# Remove prepended & aggregated ts column. #}
-{% set output %}
-{{ dbt.safe_cast(
-    dbt.right(
-        ts_concatenated_and_aggregated_col,
-        retain_n_rightmost_characters
-    ), type) }}
-{% endset %}
+{% if target.type == "snowflake" and type == dbt.type_string() and column_name in [columns.ts, columns.activity_repeated_at] %}
+    {% set output %}
+        {{ dbt.right(
+            ts_concatenated_and_aggregated_col,
+            retain_n_rightmost_characters
+        ) }}
+    {% endset %}
+{% else %}
+    {% set output %}
+        {{ dbt.safe_cast(
+            dbt.right(
+                ts_concatenated_and_aggregated_col,
+                retain_n_rightmost_characters
+            ), type) }}
+    {% endset %}
+{% endif %}
 
 {% do return(output) %}
 
 {% endmacro %}
+
